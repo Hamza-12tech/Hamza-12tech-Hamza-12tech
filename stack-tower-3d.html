@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Stack Tower 3D - برج المكعبات</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            color: white;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        #score {
+            font-size: 48px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        #instructions {
+            font-size: 18px;
+            margin-top: 10px;
+            opacity: 0.9;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            display: none;
+            z-index: 200;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        #gameOver h2 {
+            color: #764ba2;
+            font-size: 36px;
+            margin-bottom: 20px;
+        }
+
+        #finalScore {
+            font-size: 24px;
+            color: #333;
+            margin-bottom: 30px;
+        }
+
+        #restartBtn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 20px;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        #restartBtn:hover {
+            transform: scale(1.05);
+        }
+
+        #startScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            z-index: 200;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        #startScreen h1 {
+            color: #764ba2;
+            font-size: 42px;
+            margin-bottom: 20px;
+        }
+
+        #startScreen p {
+            color: #333;
+            font-size: 18px;
+            margin-bottom: 30px;
+            line-height: 1.6;
+        }
+
+        #startBtn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 20px;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        #startBtn:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="score">0</div>
+        <div id="instructions">اضغط لإيقاف الكتلة</div>
+    </div>
+
+    <div id="startScreen">
+        <h1>🏗️ Stack Tower 3D</h1>
+        <p>اضغط على الشاشة لإيقاف الكتلة المتحركة<br>
+        إذا وقعت الكتلة فوق السابقة تماماً، تزيد النقاط<br>
+        إذا خرجت جزئياً، يُقطع الجزء الزائد</p>
+        <button id="startBtn">ابدأ اللعب</button>
+    </div>
+
+    <div id="gameOver">
+        <h2>انتهت اللعبة!</h2>
+        <div id="finalScore">النقاط: 0</div>
+        <button id="restartBtn">العب مرة أخرى</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // ضبط حجم الكانفاس
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // متغيرات اللعبة
+        let blocks = [];
+        let currentBlock = null;
+        let score = 0;
+        let gameRunning = false;
+        let cameraY = 0;
+        let targetCameraY = 0;
+        const blockSize = 80;
+        const blockHeight = 30;
+        const speed = 3;
+
+        // الألوان
+        const colors = [
+            '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', 
+            '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F',
+            '#BB8FCE', '#85C1E9', '#F8B500', '#00CED1'
+        ];
+
+        class Block {
+            constructor(x, y, z, width, depth, color) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                this.width = width;
+                this.depth = depth;
+                this.height = blockHeight;
+                this.color = color;
+                this.direction = Math.random() > 0.5 ? 1 : -1;
+                this.moving = true;
+            }
+
+            update() {
+                if (this.moving) {
+                    this.x += speed * this.direction;
+                    
+                    // حدود الحركة
+                    const limit = 200;
+                    if (this.x > limit || this.x < -limit) {
+                        this.direction *= -1;
+                    }
+                }
+            }
+
+            draw(ctx, centerX, centerY) {
+                const isoAngle = Math.PI / 6;
+                const scale = 0.6;
+                
+                const project = (x, y, z) => {
+                    const isoX = (x - z) * Math.cos(isoAngle) * scale;
+                    const isoY = (x + z) * Math.sin(isoAngle) * scale - y * scale;
+                    return {
+                        x: centerX + isoX,
+                        y: centerY + isoY + cameraY
+                    };
+                };
+
+                const hw = this.width / 2;
+                const hd = this.depth / 2;
+                const h = this.height;
+
+                const vertices = [
+                    project(this.x - hw, this.y, this.z - hd),
+                    project(this.x + hw, this.y, this.z - hd),
+                    project(this.x + hw, this.y, this.z + hd),
+                    project(this.x - hw, this.y, this.z + hd),
+                    project(this.x - hw, this.y - h, this.z - hd),
+                    project(this.x + hw, this.y - h, this.z - hd),
+                    project(this.x + hw, this.y - h, this.z + hd),
+                    project(this.x - hw, this.y - h, this.z + hd)
+                ];
+
+                // رسم الوجوه
+                const faces = [
+                    { indices: [0, 1, 2, 3], shade: 1 },    // أسفل
+                    { indices: [4, 5, 6, 7], shade: 0.7 },  // أعلى
+                    { indices: [0, 1, 5, 4], shade: 0.9 },  // أمام
+                    { indices: [1, 2, 6, 5], shade: 0.8 },  // يمين
+                    { indices: [2, 3, 7, 6], shade: 0.9 },  // خلف
+                    { indices: [3, 0, 4, 7], shade: 0.8 }   // يسار
+                ];
+
+                faces.forEach(face => {
+                    ctx.beginPath();
+                    ctx.moveTo(vertices[face.indices[0]].x, vertices[face.indices[0]].y);
+                    for (let i = 1; i < face.indices.length; i++) {
+                        ctx.lineTo(vertices[face.indices[i]].x, vertices[face.indices[i]].y);
+                    }
+                    ctx.closePath();
+                    
+                    // تطبيق التظليل
+                    const baseColor = this.color;
+                    ctx.fillStyle = this.shadeColor(baseColor, face.shade);
+                    ctx.fill();
+                    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                });
+            }
+
+            shadeColor(color, percent) {
+                const num = parseInt(color.replace('#', ''), 16);
+                const amt = Math.round(2.55 * percent * 10);
+                const R = (num >> 16) + amt;
+                const G = (num >> 8 & 0x00FF) + amt;
+                const B = (num & 0x0000FF) + amt;
+                return '#' + (0x1000000 + 
+                    (R < 255 ? R < 1 ? 0 : R : 255) * 0x10000 + 
+                    (G < 255 ? G < 1 ? 0 : G : 255) * 0x100 + 
+                    (B < 255 ? B < 1 ? 0 : B : 255)
+                ).toString(16).slice(1);
+            }
+        }
+
+        function initGame() {
+            blocks = [];
+            score = 0;
+            cameraY = 0;
+            targetCameraY = 0;
+            
+            // الكتلة الأساسية
+            const baseBlock = new Block(0, 0, 0, blockSize, blockSize, colors[0]);
+            baseBlock.moving = false;
+            blocks.push(baseBlock);
+            
+            spawnNewBlock();
+            updateScore();
+        }
+
+        function spawnNewBlock() {
+            const lastBlock = blocks[blocks.length - 1];
+            const colorIndex = blocks.length % colors.length;
+            const newBlock = new Block(
+                -150,
+                lastBlock.y - blockHeight,
+                0,
+                lastBlock.width,
+                lastBlock.depth,
+                colors[colorIndex]
+            );
+            currentBlock = newBlock;
+        }
+
+        function placeBlock() {
+            if (!currentBlock || !gameRunning) return;
+            
+            currentBlock.moving = false;
+            const lastBlock = blocks[blocks.length - 1];
+            
+            // حساب التداخل
+            const overlapX = Math.min(
+                currentBlock.x + currentBlock.width / 2,
+                lastBlock.x + lastBlock.width / 2
+            ) - Math.max(
+                currentBlock.x - currentBlock.width / 2,
+                lastBlock.x - lastBlock.width / 2
+            );
+            
+            const overlapZ = Math.min(
+                currentBlock.z + currentBlock.depth / 2,
+                lastBlock.z + lastBlock.depth / 2
+            ) - Math.max(
+                currentBlock.z - currentBlock.depth / 2,
+                lastBlock.z - lastBlock.depth / 2
+            );
+            
+            if (overlapX <= 0 || overlapZ <= 0) {
+                // سقطت الكتلة - انتهت اللعبة
+                gameOver();
+                return;
+            }
+            
+            // قطع الجزء الزائد
+            if (overlapX < currentBlock.width || overlapZ < currentBlock.depth) {
+                const newX = (currentBlock.x + lastBlock.x) / 2;
+                const newZ = (currentBlock.z + lastBlock.z) / 2;
+                
+                currentBlock.width = overlapX;
+                currentBlock.depth = overlapZ;
+                currentBlock.x = newX;
+                currentBlock.z = newZ;
+            } else {
+                // وضع مثالي - مكافأة
+                score += 1;
+            }
+            
+            blocks.push(currentBlock);
+            score += 1;
+            updateScore();
+            
+            // تحريك الكاميرا
+            targetCameraY += blockHeight * 0.6;
+            
+            spawnNewBlock();
+        }
+
+        function updateScore() {
+            document.getElementById('score').textContent = score;
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = 'النقاط: ' + score;
+            document.getElementById('gameOver').style.display = 'block';
+            
+            // إسقاط الكتلة
+            const fallAnimation = () => {
+                if (currentBlock.y > -500) {
+                    currentBlock.y -= 10;
+                    currentBlock.draw(ctx, canvas.width / 2, canvas.height / 2);
+                    requestAnimationFrame(fallAnimation);
+                }
+            };
+            fallAnimation();
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // تحديث الكاميرا بنعومة
+            cameraY += (targetCameraY - cameraY) * 0.1;
+            
+            // رسم جميع الكتل
+            blocks.forEach(block => block.draw(ctx, canvas.width / 2, canvas.height / 2));
+            
+            // رسم الكتلة الحالية
+            if (currentBlock && gameRunning) {
+                currentBlock.update();
+                currentBlock.draw(ctx, canvas.width / 2, canvas.height / 2);
+            }
+            
+            requestAnimationFrame(draw);
+        }
+
+        // التحكم
+        function handleInput(e) {
+            e.preventDefault();
+            if (gameRunning) {
+                placeBlock();
+            }
+        }
+
+        canvas.addEventListener('mousedown', handleInput);
+        canvas.addEventListener('touchstart', handleInput);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && gameRunning) {
+                placeBlock();
+            }
+        });
+
+        // أزرار البدء
+        document.getElementById('startBtn').addEventListener('click', () => {
+            document.getElementById('startScreen').style.display = 'none';
+            gameRunning = true;
+            initGame();
+        });
+
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            document.getElementById('gameOver').style.display = 'none';
+            gameRunning = true;
+            initGame();
+        });
+
+        // بدء حلقة الرسم
+        draw();
+    </script>
+</body>
+</html>
